@@ -98,29 +98,73 @@ Proceed to the Writeup and Submission section below to complete this homework.
 
 ## Linux
 
-If you use **Linux** for your daily driver, you should be accustomed to adapting instructions to your platform. You will need to do the same here. However, you will have an advantage on **Lab 3** which follows since that will all be on a Linux VM.
+These instructions assume **Ubuntu**, such as the Ubuntu VM from Homework 1. On other distributions, substitute your package manager. To perform these tasks you need `sudo` (administrator) rights.
 
-Here is some info to get you started:
-* The host firewall on Linux **NetFilter** which is in the kernel and always present.
-* You configure the host firewall with **UCW (Uncomplicated Firewall)** which must be installed:
-    * Debian/Ubuntu: `sudo apt install ufw`
-    * Arch: `sudo pacman -S ufw`
-* Once installed, enable UFW with:
-```sh
-sudo ufw enable
-```
-* You can check its status with:
+On **Linux**, the host firewall is **Netfilter**, which is built into the kernel and always present. Netfilter has no settings screen of its own. Its rules are managed by a front end such as `iptables`, `nftables`, or **UFW (Uncomplicated Firewall)**. UFW is the standard front end on Ubuntu, and it is what you will use here and in **Lab 3**.
+
+Install UFW if it is not already present (it is preinstalled on most Ubuntu releases):
+* Debian/Ubuntu: `sudo apt install ufw`
+* Arch: `sudo pacman -S ufw`
+
+Check its status:
 ```sh
 sudo ufw status verbose
 ```
 
-Explore UFW configuration and options sufficiently to answer the associated submission questions.
+UFW is **inactive** by default. When it is inactive, Netfilter has no UFW rules loaded and all traffic is allowed. Enable it:
+```sh
+sudo ufw enable
+```
+> If you are connected to the machine over SSH, run `sudo ufw allow OpenSSH` *before* enabling UFW, or you will lock yourself out.
+
+Run `sudo ufw status verbose` again and take note of the following:
+
+* **Default:** the default policies that apply when no rule matches, separately for **incoming**, **outgoing**, and **routed** (forwarded) traffic. On Ubuntu the defaults are `deny (incoming), allow (outgoing), disabled (routed)`.
+* **Logging:** whether blocked packets are logged. Logged packets appear in `/var/log/ufw.log`.
+* The rules table lists any active rules. A fresh install has none. Each rule shows the port or application (**To**), the **Action** (`ALLOW`, `DENY`, `REJECT`, or `LIMIT`, with `IN` or `OUT` for direction), and the source (**From**).
+
+You can see more detail with these commands:
+```sh
+sudo ufw app list           # application profiles (e.g. OpenSSH, Apache) that rules can name
+sudo ufw show added         # the rules you have added, in command form
+sudo ufw status numbered    # rules with numbers, for deleting by number
+```
+> UFW writes its rules into Netfilter. To see the underlying rules it generated, run `sudo iptables -S ufw-user-output` (or `sudo nft list ruleset`).
 
 Use UFW to do the following:
-1. Add a rule that blocks outbound TCP traffic to port 80, the standard port for HTTP.
-2. Open your browser and attempt to browse to [http://echo.dicax.org](http://echo.dicax.org) (Be sure to specify HTTP, not HTTPS.) It should fail.
-3. Open your browser and attempt to browse to [https://echo.dicax.org](https://echo.dicax.org) (with HTTPS). It should succeed.
-4. Disable your new rule and attempt access those same URLs.
+
+1. Add a rule that blocks outbound TCP traffic to port 80, the standard port for HTTP:
+```sh
+sudo ufw reject out 80/tcp comment 'Block outbound HTTP'
+```
+> `reject` sends an error back so the browser fails immediately. `deny` silently drops the packets, so the browser waits until it times out. Either one blocks the traffic.
+
+2. Confirm the rule was added. When IPv6 is enabled (the default), UFW adds a second, `(v6)` copy of the rule:
+```sh
+sudo ufw status numbered
+```
+```
+     To                         Action      From
+     --                         ------      ----
+[ 1] 80/tcp                     REJECT OUT  Anywhere                   (out) # Block outbound HTTP
+[ 2] 80/tcp (v6)                REJECT OUT  Anywhere (v6)              (out) # Block outbound HTTP
+```
+3. Open your browser and attempt to browse to [http://echo.dicax.org](http://echo.dicax.org) (Be sure to specify HTTP, not HTTPS.) It should fail.
+> Some browsers silently upgrade an `http://` address to HTTPS, which makes the test appear to succeed. If that happens, test from the terminal with `curl -v http://echo.dicax.org`, which should fail.
+
+4. Open your browser and attempt to browse to [https://echo.dicax.org](https://echo.dicax.org) (with HTTPS). It should succeed.
+5. Remove your rule. UFW has no way to disable a single rule while keeping it, so you delete it, either by repeating the rule after `delete`:
+```sh
+sudo ufw delete reject out 80/tcp
+```
+or by number, using the numbers from `sudo ufw status numbered` (delete the higher number first, since numbers shift after each delete):
+```sh
+sudo ufw delete 2
+sudo ufw delete 1
+```
+6. Run `sudo ufw status numbered` to confirm the rule is gone, then browse to both URLs again. Both should succeed.
+
+> `sudo ufw disable` turns off the whole firewall, which also restores HTTP access, but it removes all of your protection rather than just the one rule.
 
 Proceed to the Writeup and Submission section below to complete this homework.
 
