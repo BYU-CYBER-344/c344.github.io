@@ -1,6 +1,6 @@
 ---
 title: Welcome
 layout: redirect
-redirect: https://c344.byucyber.net/welcome/L17
+redirect: https://c344.byucyber.net/welcome/L18
 ---
 Redirect
