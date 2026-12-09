@@ -55,9 +55,10 @@ Take note of the following:
 * How to turn the firewall on or off
 * How to block all incoming connections
 * What you can control regarding application permissions
+* How to add/remove applications to this list
 * What stealth mode does
 
-For the following steps, you will configure **Packet Filter** using configuration files and the command line.
+For the following steps, you will configure **Packet Filter** using configuration files and the command line. When network traffic enters or leaves your Mac, PF Firewall rules evaluate packets against configured rules to determine whether to allow or block them. This is comparable to Windows Defender Firewall and Linux's nftables and iptables.
 
 1. Create a custom anchor file named `/etc/pf.anchors/block-http`.
 2. In that file, add the following rule:
