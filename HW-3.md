@@ -44,55 +44,108 @@ Proceed to the **Writeup and Submission** section below to complete this homewor
 
 ## macOS
 
-*These instructions have not been fully validated. If you are a macOS user, you may consider following the Windows instructions on your Windows virtual machine. If you encounter problems with these instructions, consult [this article](https://inventivehq.com/knowledge-base/macos/how-to-configure-macos-firewall-pf) and/or an AI assistant. You may also consider adding detail based on the extra-credit options below.*
+*If you encounter problems with these instructions, consult [this article](https://inventivehq.com/knowledge-base/macos/how-to-configure-macos-firewall-pf), the `pf.conf` and `pfctl` man pages (`man pf.conf`, `man pfctl`), and/or an AI assistant.*
 
-**macOS** has two services that jointly perform the role of a host firewall. The **Application Firewall** controls network access by application, while **Packet Filter** handles network-level rules.
+**macOS** has two services that jointly perform the role of a host firewall. The **Application Firewall** controls *incoming* network access by application, while **Packet Filter (PF)** handles packet-level rules in both directions. The Application Firewall cannot block outbound traffic, which is why the port 80 exercise below uses PF.
 
-Open the **macOS Application Firewall** at `Apple menu > System Settings > Network > Firewall`
+You need an administrator account on the Mac for these steps.
+
+### Application Firewall
+
+Open the **macOS Application Firewall** at `Apple menu > System Settings > Network > Firewall`. (On macOS 12 Monterey and earlier it is at `System Preferences > Security & Privacy > Firewall`.)
 
 Take note of the following:
 
-* How to turn the firewall on or off
-* How to block all incoming connections
-* What you can control regarding application permissions
-* What stealth mode does
+* How to turn the firewall on or off. It is **off** by default on most Macs.
+* Select **Options…** to see the rest of the settings:
+    * **Block all incoming connections** blocks every incoming connection except those required for basic services such as DHCP and Bonjour.
+    * **Automatically allow built-in software to receive incoming connections** and **Automatically allow downloaded signed software to receive incoming connections** control the default for apps that have no rule of their own.
+    * The application list shows each app that has been explicitly allowed or blocked.
+    * **Enable stealth mode** makes the Mac ignore unsolicited probes such as ping (ICMP echo) and connection attempts to closed ports, rather than replying.
+
+You can view the same settings from Terminal:
+```sh
+/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate
+/usr/libexec/ApplicationFirewall/socketfilterfw --getblockall
+/usr/libexec/ApplicationFirewall/socketfilterfw --getstealthmode
+/usr/libexec/ApplicationFirewall/socketfilterfw --listapps
+```
+
+### Packet Filter
+
+PF reads its main ruleset from `/etc/pf.conf`. Take a look at it before you change anything:
+```sh
+cat /etc/pf.conf
+sudo pfctl -s info
+```
+The stock file contains only Apple's anchors (`com.apple/*`) and no `block` rules, so when PF is enabled, any packet that matches no rule is **passed**. `pfctl -s info` shows whether PF is currently enabled; it is normally disabled.
 
 For the following steps, you will configure **Packet Filter** using configuration files and the command line.
 
-1. Create a custom anchor file named `/etc/pf.anchors/block-http`.
-2. In that file, add the following rule:
+1. Create a custom anchor file named `/etc/pf.anchors/block-http`. The directory is owned by root, so use `sudo`:
+```sh
+sudo nano /etc/pf.anchors/block-http
 ```
-block out proto tcp from any to any port 80
+2. In that file, add the following rule, then save and exit:
 ```
-3. Edit `/etc/pf.conf` to reference the anchor file by adding the following lines:
+block return out proto tcp from any to any port 80
+```
+> `return` makes PF send a TCP reset, so the browser fails immediately. With a plain `block`, PF silently drops the packets and the browser waits until it times out.
+
+3. Back up `/etc/pf.conf`, then edit it (`sudo nano /etc/pf.conf`) and add the following two lines **at the end of the file**, after the existing `com.apple` lines:
 ```
 anchor "block-http"
 load anchor "block-http" from "/etc/pf.anchors/block-http"
 ```
-4. Open a Terminal window and validate your changes with the following command:
+```sh
+sudo cp /etc/pf.conf /etc/pf.conf.bak
+```
+> PF requires its rules in a fixed order, so lines added before Apple's anchors can cause a syntax error.
+
+4. Validate your changes with the following command:
 ```sh
 sudo pfctl -nf /etc/pf.conf
 ```
-> The `-n` option performs a dry run, validating the configuration without loading it.
+> The `-n` option performs a dry run, validating the configuration without loading it. No output means the file is valid. You may see a warning that `-f` could flush ALTQ rules; it is harmless.
 
-5. From the CLI Terminal, load the configuration and enable the packet filter:
+5. Load the configuration and enable the packet filter:
 ```sh
 sudo pfctl -f /etc/pf.conf
 sudo pfctl -e
 ```
-6. You can verify the loaded packet-filter rules with the following command:
+> `pfctl -e` reports `pf enabled`. If PF was already enabled it reports `pfctl: pf already enabled`, which is fine.
+
+6. Verify the loaded rules. The main ruleset only shows a reference to your anchor, so you also need to list the rules *inside* the anchor:
 ```sh
 sudo pfctl -s rules
+sudo pfctl -a block-http -s rules
 ```
-7. Open your browser and attempt to browse to [http://echo.dicax.org](http://echo.dicax.org). (Be sure to specify HTTP, not HTTPS.) The request should fail.
-8. Open your browser and attempt to browse to [https://echo.dicax.org](https://echo.dicax.org) (with HTTPS). The request should succeed.
-9. Disable your packet filter rule by removing it or commenting it in `/etc/pf.conf`. Then reload the configuration:
-```sh
-sudo pfctl -f /etc/pf.conf`
-```
-10. In your browser, verify that HTTP (unencrypted) access has been restored.
+The second command should print your `block return out` rule.
 
-> Depending on the macOS version and configuration, custom packet-filter settings may not persist across a reboot or system update. If you want the settings to be loaded automatically, you may need to use a LaunchDaemon or another startup mechanism.
+7. Open your browser and attempt to browse to [http://echo.dicax.org](http://echo.dicax.org). (Be sure to specify HTTP, not HTTPS.) The request should fail.
+> Safari and Chrome may silently upgrade an `http://` address to HTTPS, which makes the test appear to succeed. If that happens, test from Terminal instead, where `curl` will report that the connection was refused:
+> ```sh
+> curl -v http://echo.dicax.org
+> ```
+
+8. Open your browser and attempt to browse to [https://echo.dicax.org](https://echo.dicax.org) (with HTTPS). The request should succeed. (`curl -I https://echo.dicax.org` should also succeed.)
+9. Disable your packet filter rule. Either of the following works:
+    * Flush only the rules in your anchor:
+    ```sh
+    sudo pfctl -a block-http -F rules
+    ```
+    * Or remove (or comment out with `#`) the two lines you added to `/etc/pf.conf` and reload the configuration:
+    ```sh
+    sudo pfctl -f /etc/pf.conf
+    ```
+10. In your browser, verify that HTTP (unencrypted) access has been restored.
+11. Clean up. Disable PF if it was disabled when you started, and restore the original `/etc/pf.conf` if you edited it:
+```sh
+sudo pfctl -d
+sudo cp /etc/pf.conf.bak /etc/pf.conf
+```
+
+> Rules loaded with `pfctl` do not survive a reboot, and macOS updates can replace `/etc/pf.conf`. If you want the settings to be loaded automatically, you need a LaunchDaemon or another startup mechanism.
 
 Proceed to the Writeup and Submission section below to complete this homework.
 
